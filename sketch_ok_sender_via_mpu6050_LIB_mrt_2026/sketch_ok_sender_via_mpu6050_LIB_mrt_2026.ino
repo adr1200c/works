@@ -37,6 +37,31 @@ const int sclPin = 42;
 
 static RadioEvents_t RadioEvents;
 
+void buildCompactPayload(
+  char *buffer,
+  size_t bufferSize,
+  float x,
+  float y,
+  float z,
+  float pitchValue,
+  float rollValue,
+  int offsetXValue,
+  int offsetYValue
+) {
+  snprintf(
+    buffer,
+    bufferSize,
+    "G1,%d,%d,%d,%d,%d,%d,%d,e",
+    (int)roundf(x * 10.0f),
+    (int)roundf(y * 10.0f),
+    (int)roundf(z * 10.0f),
+    (int)roundf(pitchValue * 10.0f),
+    (int)roundf(rollValue * 10.0f),
+    offsetXValue,
+    offsetYValue
+  );
+}
+
 void setupLoRa() {
   RadioEvents.TxDone = NULL;
   RadioEvents.TxTimeout = NULL;
@@ -156,10 +181,8 @@ if (digitalRead(33) == LOW) {
  offsetX = constrain((int)(roll * 2), -30, 30);
   offsetY = constrain((int)(pitch * 2), -20, 20);
 
-  char msg[256];
-  snprintf(msg, sizeof(msg),
-           "{\"x\": %.2f, \"y\": %.2f, \"z\": %.2f, \"pitch\": %.2f, \"roll\": %.2f , \"offsetX\": %d, \"offsetY\": %d, \"from\": \"esp32\"}",
-           gx_f, gy_f, gz_f, pitch, roll,offsetX,offsetY);
+  char msg[96];
+  buildCompactPayload(msg, sizeof(msg), gx_f, gy_f, gz_f, pitch, roll, offsetX, offsetY);
 
 #ifdef USE_DISPLAY
   updateOledDisplay();
@@ -179,10 +202,8 @@ if (digitalRead(33) == LOW) {
   float gy_f = (esp_random() % 4000 - 2000) / 1000.0;
   float gz_f = (esp_random() % 4000 - 2000) / 1000.0;
 
-  char msg[256];
-  snprintf(msg, sizeof(msg),
-           "{\"x\": %.2f, \"y\": %.2f, \"z\": %.2f, \"pitch\": %.2f, \"roll\": %.2f, \"from\": \"esp32\"}",
-           gx_f, gy_f, gz_f, pitch, roll);
+  char msg[96];
+  buildCompactPayload(msg, sizeof(msg), gx_f, gy_f, gz_f, pitch, roll, offsetX, offsetY);
   Radio.Send((uint8_t *)msg, strlen(msg));
   Serial.println(msg);
 #endif

@@ -122,7 +122,7 @@ void updateOledDisplay() {
 
   if (abs(pitch) < 1.0 && abs(roll) < 1.0) {
     factory_display.drawXbm(0, 0, 8, 8, checkmark_bitmap);
-    factory_display.drawString(10, 0, "WATERPAS");
+    factory_display.drawString(10, 0, "Waterpas");
   }
   if ( deviceConnected){
      factory_display.drawString(90, 0, "BLE");
