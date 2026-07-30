@@ -26,6 +26,8 @@ bool isCalibrated = false;
 const int sdaPin = 41;
 const int sclPin = 42;
 
+static RadioEvents_t RadioEvents;
+
 #define RF_FREQUENCY                868000000
 #define LORA_BANDWIDTH              0
 #define LORA_SPREADING_FACTOR       7
@@ -34,8 +36,6 @@ const int sclPin = 42;
 #define LORA_FIX_LENGTH_PAYLOAD_ON  false
 #define LORA_CRC_ENABLED            true
 #define LORA_IQ_INVERSION_ON        false
-
-static RadioEvents_t RadioEvents;
 
 void buildCompactPayload(
   char *buffer,
@@ -189,9 +189,9 @@ if (digitalRead(33) == LOW) {
 #endif
   unsigned long now = millis();
   if (now - lastSendTime > sendInterval) {
-  Radio.Send((uint8_t *)msg, strlen(msg));
-  Serial.println(msg);
-  lastSendTime = now;
+    Radio.Send((uint8_t *)msg, strlen(msg));
+    Serial.println(msg);
+    lastSendTime = now;
   }else{
 
     //  Serial.println(" wait too fast");
