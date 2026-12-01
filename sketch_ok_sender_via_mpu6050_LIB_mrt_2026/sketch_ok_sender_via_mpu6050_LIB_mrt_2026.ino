@@ -2,10 +2,12 @@
 #include "LoRaWan_APP.h"
 #include <esp_random.h>
 #include <MPU6050_light.h>
+#include <HardwareSerial.h>
 
 #define USE_DISPLAY
 #define USE_MPU
 #define USE_GYRO_DATA
+#define USE_SIM7670
 
 #ifdef USE_DISPLAY
 #include "HT_SSD1306Wire.h"
@@ -27,6 +29,9 @@ const int sdaPin = 41;
 const int sclPin = 42;
 
 static RadioEvents_t RadioEvents;
+#ifdef USE_SIM7670
+HardwareSerial sim7670Serial(1);
+#endif
 
 #define RF_FREQUENCY                868000000
 #define LORA_BANDWIDTH              0
@@ -36,6 +41,143 @@ static RadioEvents_t RadioEvents;
 #define LORA_FIX_LENGTH_PAYLOAD_ON  false
 #define LORA_CRC_ENABLED            true
 #define LORA_IQ_INVERSION_ON        false
+
+#ifdef USE_SIM7670
+// Pas deze UART-pinnen aan naar de echte verbinding met de A7670E.
+const int sim7670RxPin = 17;   // Heltec RX <- A7670E TXD. geel
+const int sim7670TxPin = 18;   // Heltec TX -> A7670E RXD. wit
+const unsigned long sim7670BaudRate = 115200;
+const unsigned long sim7670InitDelayMs = 1500;
+const char sim7670TestPhoneNumber[] = "+31612345678";
+const char sim7670TestMessage[] = "Test SMS vanaf Heltec WiFi LoRa 32 V3.";
+bool sim7670Connected = false;
+
+bool isSim7670Available() {
+  return sim7670Connected;
+}
+
+bool waitForSim7670Response(const char *expected, unsigned long timeoutMs) {
+  String response;
+  unsigned long startedAt = millis();
+
+  while (millis() - startedAt < timeoutMs) {
+    while (sim7670Serial.available()) {
+      char incoming = (char)sim7670Serial.read();
+      response += incoming;
+      Serial.write(incoming);
+
+      if (response.indexOf(expected) >= 0) {
+        return true;
+      }
+
+      if (response.indexOf("ERROR") >= 0) {
+        return false;
+      }
+    }
+    delay(10);
+  }
+
+  return false;
+}
+
+bool sendSim7670AT(const char *command, const char *expected, unsigned long timeoutMs) {
+  Serial.print("SIM7670 >> ");
+  Serial.println(command);
+  sim7670Serial.println(command);
+  return waitForSim7670Response(expected, timeoutMs);
+}
+
+bool sendSim7670Sms(const char *phoneNumber, const char *message) {
+  if (!sendSim7670AT("AT", "OK", 2000)) {
+    Serial.println("A7670E reageert niet voor SMS.");
+    return false;
+  }
+
+  if (!sendSim7670AT("AT+CMGF=1", "OK", 3000)) {
+    Serial.println("SMS text mode kon niet worden ingesteld.");
+    return false;
+  }
+
+  char command[48];
+  snprintf(command, sizeof(command), "AT+CMGS=\"%s\"", phoneNumber);
+
+  Serial.print("SIM7670 >> ");
+  Serial.println(command);
+  sim7670Serial.println(command);
+
+  if (!waitForSim7670Response(">", 10000)) {
+    Serial.println("Geen SMS prompt van A7670E ontvangen.");
+    return false;
+  }
+
+  sim7670Serial.print(message);
+  sim7670Serial.write(26);
+
+  bool sent = waitForSim7670Response("OK", 30000);
+  if (sent) {
+    Serial.println("SMS succesvol verzonden.");
+  } else {
+    Serial.println("SMS verzenden mislukt.");
+  }
+
+  return sent;
+}
+
+void setupSim7670() {
+  sim7670Serial.begin(sim7670BaudRate, SERIAL_8N1, sim7670RxPin, sim7670TxPin);
+  delay(sim7670InitDelayMs);
+
+  if (!sendSim7670AT("AT", "OK", 2000)) {
+    sim7670Connected = false;
+    Serial.println("A7670E reageert niet op AT.");
+    return;
+  }
+
+  sim7670Connected = true;
+  Serial.println("A7670E gedetecteerd.");
+  sendSim7670AT("ATE0", "OK", 2000);
+  sendSim7670AT("AT+CPIN?", "READY", 3000);
+  sendSim7670AT("AT+CSQ", "OK", 3000);
+  sendSim7670AT("AT+CREG?", "OK", 3000);
+}
+
+void handleSim7670BridgeOutput() {
+  while (sim7670Serial.available()) {
+    Serial.write(sim7670Serial.read());
+  }
+}
+
+void handleSim7670ConsoleCommand() {
+  if (!Serial.available()) {
+    return;
+  }
+
+  String command = Serial.readStringUntil('\n');
+  command.trim();
+
+  if (command.length() == 0) {
+    return;
+  }
+
+  if (command == "sms") {
+    if (!isSim7670Available()) {
+      Serial.println("SIM7670 niet beschikbaar, SMS overgeslagen.");
+      return;
+    }
+
+    sendSim7670Sms(sim7670TestPhoneNumber, sim7670TestMessage);
+    return;
+  }
+
+  if (command == "sim") {
+    Serial.print("SIM7670 beschikbaar: ");
+    Serial.println(isSim7670Available() ? "ja" : "nee");
+    return;
+  }
+
+  sim7670Serial.println(command);
+}
+#endif
 
 void buildCompactPayload(
   char *buffer,
@@ -140,6 +282,9 @@ void setup() {
 #endif
 
   Serial.begin(115200);
+#ifdef USE_SIM7670
+  setupSim7670();
+#endif
 
 #ifdef USE_MPU
   setupMPU();
@@ -152,6 +297,11 @@ unsigned long lastSendTime = 0;
 const unsigned long sendInterval = 1000; // minimaal 200 ms
 
 void loop() {
+#ifdef USE_SIM7670
+  handleSim7670BridgeOutput();
+  handleSim7670ConsoleCommand();
+#endif
+
 #ifdef USE_MPU
 
 if (digitalRead(33) == LOW) {
